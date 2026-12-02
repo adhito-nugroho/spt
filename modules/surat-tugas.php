@@ -1709,8 +1709,73 @@ endforeach; ?>
     document.getElementById('add-tanggal-surat')?.addEventListener('change', updateInfoVersiTemplateAdd);
     document.getElementById('edit-tanggal')?.addEventListener('change', updateInfoVersiTemplateEdit);
     
+    // --- Deteksi hari libur (Sabtu/Minggu) pada rentang tanggal pelaksanaan ---
+    const NAMA_HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+
+    function getWeekendDatesInRange(start, end) {
+        const hasil = [];
+        if (!start || !end) return hasil;
+
+        const awal = new Date(start + 'T00:00:00');
+        const akhir = new Date(end + 'T00:00:00');
+        if (isNaN(awal) || isNaN(akhir) || awal > akhir) return hasil;
+
+        const cursor = new Date(awal);
+        while (cursor <= akhir) {
+            const hari = cursor.getDay();
+            if (hari === 0 || hari === 6) {
+                hasil.push(new Date(cursor));
+            }
+            cursor.setDate(cursor.getDate() + 1);
+        }
+        return hasil;
+    }
+
+    function formatDaftarHariLibur(dates) {
+        const maksimal = 6;
+        const items = dates.slice(0, maksimal).map(d =>
+            `<li>${NAMA_HARI[d.getDay()]}, ${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}</li>`
+        );
+        if (dates.length > maksimal) {
+            items.push(`<li>dan ${dates.length - maksimal} hari libur lainnya</li>`);
+        }
+        return `<ul style="text-align:left;margin:8px 0 0 18px;font-size:13px;line-height:1.6;">${items.join('')}</ul>`;
+    }
+
+    function konfirmasiHariLibur(start, end) {
+        const dates = getWeekendDatesInRange(start, end);
+        if (dates.length === 0) return Promise.resolve(true);
+
+        const pesan = dates.length === 1
+            ? 'Tanggal pelaksanaan tugas jatuh pada hari libur:'
+            : `Rentang pelaksanaan tugas memuat ${dates.length} hari libur (Sabtu/Minggu):`;
+
+        return Swal.fire({
+            title: 'Peringatan Hari Libur',
+            html: `<div style="font-size:14px;color:#334155;">${pesan}${formatDaftarHariLibur(dates)}</div>`,
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonText: 'Tetap Simpan',
+            cancelButtonText: 'Batal',
+            confirmButtonColor: '#4f46e5',
+            cancelButtonColor: '#64748b'
+        }).then(result => result.isConfirmed);
+    }
+
+    function resetKonfirmasiHariLibur(formId) {
+        const form = document.getElementById(formId);
+        if (!form) return;
+        ['tanggal_mulai', 'tanggal_selesai'].forEach(name => {
+            form.elements[name]?.addEventListener('change', () => {
+                form.dataset.weekendConfirmed = '';
+            });
+        });
+    }
+    resetKonfirmasiHariLibur('formTambah');
+    resetKonfirmasiHariLibur('formEdit');
+
     // Submit handler formTambah dengan validasi
-    document.getElementById('formTambah')?.addEventListener('submit', function(e) {
+    document.getElementById('formTambah')?.addEventListener('submit', async function(e) {
         const container = document.getElementById('selected-pegawai-container');
         const items = container ? container.querySelectorAll('.draggable-item') : [];
         if (items.length === 0) {
@@ -1719,15 +1784,40 @@ endforeach; ?>
             return false;
         }
         syncNomorManualToSubmit(e);
+        if (e.defaultPrevented) return false;
+        if (this.dataset.weekendConfirmed === '1') return;
+
+        const mulai = this.elements['tanggal_mulai'].value;
+        const selesai = this.elements['tanggal_selesai'].value;
+        if (getWeekendDatesInRange(mulai, selesai).length > 0) {
+            e.preventDefault();
+            if (await konfirmasiHariLibur(mulai, selesai)) {
+                this.dataset.weekendConfirmed = '1';
+                if (this.requestSubmit) this.requestSubmit(); else this.submit();
+            }
+            return false;
+        }
     });
 
     // Submit handler formEdit dengan validasi
-    document.getElementById('formEdit')?.addEventListener('submit', function(e) {
+    document.getElementById('formEdit')?.addEventListener('submit', async function(e) {
         const container = document.getElementById('edit-selected-pegawai-container');
         const items = container ? container.querySelectorAll('.draggable-item') : [];
         if (items.length === 0) {
             e.preventDefault();
             Swal.fire('Validasi Gagal', 'Minimal harus memilih satu pegawai.', 'warning');
+            return false;
+        }
+        if (this.dataset.weekendConfirmed === '1') return;
+
+        const mulai = this.elements['tanggal_mulai'].value;
+        const selesai = this.elements['tanggal_selesai'].value;
+        if (getWeekendDatesInRange(mulai, selesai).length > 0) {
+            e.preventDefault();
+            if (await konfirmasiHariLibur(mulai, selesai)) {
+                this.dataset.weekendConfirmed = '1';
+                if (this.requestSubmit) this.requestSubmit(); else this.submit();
+            }
             return false;
         }
     });
